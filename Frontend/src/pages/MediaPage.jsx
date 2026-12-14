@@ -31,9 +31,11 @@ export default function MediaPage() {
     };
     showBar();
     window.addEventListener('mousemove', showBar, { passive: true });
+    window.addEventListener('touchstart', showBar, { passive: true });
     return () => {
       clearTimeout(hideTimerRef.current);
       window.removeEventListener('mousemove', showBar);
+      window.removeEventListener('touchstart', showBar);
     };
   }, []);
 
@@ -80,45 +82,15 @@ export default function MediaPage() {
     }
   };
 
-  const styles = {
-    body: { margin: 0, padding: 0, width: '100%', height: '100vh', background: '#05060a', overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' },
-    topBar: {
-      position: 'absolute',
-      top: 18,
-      left: 20,
-      zIndex: 20,
-      opacity: barVisible ? 1 : 0,
-      transform: barVisible ? 'translateY(0)' : 'translateY(-8px)',
-      transition: 'opacity 0.3s ease, transform 0.3s ease',
-      pointerEvents: barVisible ? 'auto' : 'none',
-    },
-    backBtn: {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: 8,
-      padding: '9px 18px',
-      borderRadius: 999,
-      background: 'rgba(10, 12, 20, 0.76)',
-      backdropFilter: 'blur(14px)',
-      WebkitBackdropFilter: 'blur(14px)',
-      border: '1px solid rgba(255, 255, 255, 0.16)',
-      color: '#f8fafc',
-      fontSize: '0.95rem',
-      fontWeight: 600,
-      cursor: 'pointer',
-      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
-    },
-  };
-
   if (!iframeSrc) {
     return (
-      <div style={styles.body}>
-        <div style={{ ...styles.topBar, opacity: 1, pointerEvents: 'auto', transform: 'none' }}>
-          <button type="button" onClick={handleBack} style={styles.backBtn}>
+      <div className="pd-player-shell">
+        <div className="pd-player-topbar visible">
+          <button type="button" onClick={handleBack} className="pd-player-back">
             <i className="fa-solid fa-arrow-left" /> Back
           </button>
         </div>
-        <h2 style={{ color: 'white', textAlign: 'center', marginTop: '20%', fontFamily: 'sans-serif' }}>
+        <h2 className="pd-player-error">
           Invalid Media Parameters. Return to the previous page.
         </h2>
       </div>
@@ -126,9 +98,9 @@ export default function MediaPage() {
   }
 
   return (
-    <div style={styles.body}>
-      <div style={styles.topBar}>
-        <button type="button" onClick={handleBack} style={styles.backBtn}>
+    <div className="pd-player-shell">
+      <div className={`pd-player-topbar${barVisible ? ' visible' : ''}`}>
+        <button type="button" onClick={handleBack} className="pd-player-back">
           <i className="fa-solid fa-arrow-left" /> Back
         </button>
       </div>

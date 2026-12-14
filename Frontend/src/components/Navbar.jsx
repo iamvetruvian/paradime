@@ -8,9 +8,11 @@ export default function Navbar() {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [spotlight, setSpotlight] = useState([]);
   const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const navRef = useRef(null);
   const dropdownRef = useRef(null);
   const searchBoxRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -23,12 +25,21 @@ export default function Navbar() {
   }, []);
 
   useEffect(() => {
+    if (mobileSearchOpen) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }, [mobileSearchOpen]);
+
+  useEffect(() => {
     const onClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setDropdownOpen(false);
       }
       if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
         setSpotlightOpen(false);
+      }
+      if (navRef.current && !navRef.current.contains(e.target)) {
+        setMobileSearchOpen(false);
       }
     };
     const onKeyDown = (e) => {
@@ -38,10 +49,12 @@ export default function Navbar() {
         document.activeElement?.tagName !== 'TEXTAREA'
       ) {
         e.preventDefault();
+        setMobileSearchOpen(true);
         searchInputRef.current?.focus();
       } else if (e.key === 'Escape') {
         setSpotlightOpen(false);
         setDropdownOpen(false);
+        setMobileSearchOpen(false);
         searchInputRef.current?.blur();
       }
     };
@@ -85,18 +98,30 @@ export default function Navbar() {
     const trimmed = query.trim();
     if (!trimmed) return;
     setSpotlightOpen(false);
+    setMobileSearchOpen(false);
     navigate(`/search?query=${encodeURIComponent(trimmed)}`);
   };
 
   return (
     <header className={`pd-nav-wrap${scrolled ? ' scrolled' : ''}`}>
-      <nav className="pd-nav">
+      <nav ref={navRef} className={`pd-nav${mobileSearchOpen ? ' mobile-search-open' : ''}`}>
         <Link className="pd-brand" to="/" aria-label="Paradime Home">
           <img src="/assets/logo.png" alt="Paradime" />
         </Link>
 
         <div className="pd-search-box" ref={searchBoxRef}>
           <form className="pd-search-form" role="search" onSubmit={submitSearch}>
+            <button
+              type="button"
+              className="pd-search-back"
+              aria-label="Close search"
+              onClick={() => {
+                setMobileSearchOpen(false);
+                setSpotlightOpen(false);
+              }}
+            >
+              <i className="fa-solid fa-arrow-left" />
+            </button>
             <i className="fa-solid fa-magnifying-glass pd-search-icon" />
             <input
               ref={searchInputRef}
@@ -137,6 +162,7 @@ export default function Navbar() {
                     onMouseEnter={() => prefetchMedia(item.media_type, item.id)}
                     onClick={() => {
                       setSpotlightOpen(false);
+                      setMobileSearchOpen(false);
                       navigate(`/${item.media_type}/${item.id}`);
                     }}
                   >
@@ -166,6 +192,7 @@ export default function Navbar() {
                 className="pd-spotlight-footer"
                 onClick={() => {
                   setSpotlightOpen(false);
+                  setMobileSearchOpen(false);
                   navigate(`/search?query=${encodeURIComponent(query.trim())}`);
                 }}
               >
@@ -176,6 +203,14 @@ export default function Navbar() {
         </div>
 
         <div className="pd-nav-actions">
+          <button
+            type="button"
+            className="pd-search-toggle"
+            aria-label="Open search"
+            onClick={() => setMobileSearchOpen(true)}
+          >
+            <i className="fa-solid fa-magnifying-glass" />
+          </button>
           <a
             className="pd-github-pill"
             href="https://github.com/iamvetruvian/paradime"
@@ -221,10 +256,11 @@ export default function Navbar() {
             <button
               type="button"
               className="pd-login-btn"
+              aria-label="Sign In"
               onClick={() => (window.location.href = '/auth/google')}
             >
               <i className="fa-solid fa-circle-user" />
-              <span>Sign In</span>
+              <span className="pd-login-label">Sign In</span>
             </button>
           )}
         </div>

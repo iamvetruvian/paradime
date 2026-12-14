@@ -28,6 +28,7 @@ export default function HomePage() {
   const [platters, setPlatters] = useState({ topMovies: [], topTv: [], trending: [], classics: [] });
   const [continueWatching, setContinueWatching] = useState([]);
   const intervalRef = useRef(null);
+  const touchStartRef = useRef(null);
 
   useEffect(() => {
     getTrending()
@@ -150,6 +151,24 @@ export default function HomePage() {
   const mediaType = currentHero?.media_type || (currentHero?.title ? 'movie' : 'tv');
   const heroYear = (currentHero?.release_date || currentHero?.first_air_date || '').slice(0, 4);
 
+  const handleHeroTouchStart = (e) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    setHeroPaused(true);
+  };
+
+  const handleHeroTouchEnd = (e) => {
+    setHeroPaused(false);
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || !heroItems.length || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) {
+      setHeroIndex((i) => (dx < 0 ? (i + 1) % heroItems.length : (i - 1 + heroItems.length) % heroItems.length));
+    }
+  };
+
   return (
     <div className="cinema-shell">
       <Navbar />
@@ -158,6 +177,8 @@ export default function HomePage() {
         className="pd-hero"
         onMouseEnter={() => setHeroPaused(true)}
         onMouseLeave={() => setHeroPaused(false)}
+        onTouchStart={handleHeroTouchStart}
+        onTouchEnd={handleHeroTouchEnd}
       >
         <div className="pd-hero-media">
           {heroBg && (
@@ -223,8 +244,10 @@ export default function HomePage() {
 
         <div className="pd-hero-dots">
           {heroItems.map((_, i) => (
-            <div
+            <button
               key={i}
+              type="button"
+              aria-label={`Slide ${i + 1}`}
               className={`pd-hero-dot${i === heroIndex ? ' active' : ''}`}
               onClick={() => setHeroIndex(i)}
             />

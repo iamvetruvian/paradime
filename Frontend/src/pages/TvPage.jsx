@@ -46,7 +46,15 @@ export default function TvPage() {
   const [episodesLoading, setEpisodesLoading] = useState(true);
   const [bookmarked, setBookmarked] = useState(false);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 640px)').matches);
   const iframeRef = useRef(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = (e) => setIsMobile(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     if (!id) {
@@ -154,7 +162,7 @@ export default function TvPage() {
         {backdropSrc && (
           <img className="pd-detail-backdrop" src={backdropSrc} alt="" fetchPriority="high" />
         )}
-        {trailerKey && (
+        {trailerKey && !isMobile && (
           <iframe
             ref={iframeRef}
             src={`https://www.youtube.com/embed/${trailerKey}?autoplay=1&mute=1&controls=0&disablekb=1&modestbranding=1&rel=0&playsinline=1&enablejsapi=1&loop=1&playlist=${trailerKey}`}
@@ -232,7 +240,7 @@ export default function TvPage() {
             >
               <i className="fa-solid fa-plus" />
             </button>
-            {trailerKey && (
+            {trailerKey && !isMobile && (
               <button type="button" className="pd-icon-btn" title="Mute/Unmute Trailer" onClick={toggleMute}>
                 <i className={`fa-solid fa-volume-${isMuted ? 'xmark' : 'high'}`} />
               </button>
