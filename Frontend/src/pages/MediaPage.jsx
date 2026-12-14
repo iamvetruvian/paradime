@@ -13,24 +13,38 @@ export default function MediaPage() {
 
   let iframeSrc = '';
   if (type === 'movie' && id) {
-    iframeSrc = `https://www.vidking.net/embed/movie/${id}?color=#fc5b6e&nextEpisode=true&episodeSelector=true`;
+    iframeSrc = `https://vidlink.pro/movie/${id}?primaryColor=fc5b6e&autoplay=true`;
   } else if (type === 'tv' && id && season && episode) {
-    iframeSrc = `https://www.vidking.net/embed/tv/${id}/${season}/${episode}?nextEpisode=true&episodeSelector=true`;
+    iframeSrc = `https://vidlink.pro/tv/${id}/${season}/${episode}?primaryColor=fc5b6e&autoplay=true&nextbutton=true`;
   } else if (url) {
     iframeSrc = decodeURIComponent(url);
   }
 
   useEffect(() => {
     const handler = (event) => {
+      if (event.origin !== 'https://vidlink.pro') return;
       try {
         const parsed = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (parsed?.type === 'PLAYER_EVENT') {
-          const { event: playerEvent, id: tmdbId, mediaType, season, episode, progress, currentTime, duration } = parsed.data;
-          if (['timeupdate', 'pause', 'ended'].includes(playerEvent)) {
+        if (parsed?.type === 'PLAYER_EVENT' && parsed.data) {
+          const { event: playerEvent, currentTime, duration } = parsed.data;
+          const tmdbId = parsed.data.mtmdbId ?? parsed.data.tmdbId ?? parsed.data.id ?? id;
+          const mediaType = parsed.data.mediaType ?? type;
+          const resolvedSeason = parsed.data.season ?? season;
+          const resolvedEpisode = parsed.data.episode ?? episode;
+          const progress = parsed.data.progress ?? (duration > 0 ? Math.min((currentTime / duration) * 100, 100) : 0);
+          if (['timeupdate', 'pause', 'ended', 'seeked'].includes(playerEvent)) {
             fetch('/api/history', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ tmdbId, mediaType, season, episode, progress, currentTime, duration }),
+              body: JSON.stringify({
+                tmdbId,
+                mediaType,
+                season: resolvedSeason,
+                episode: resolvedEpisode,
+                progress,
+                currentTime,
+                duration,
+              }),
             }).catch(console.error);
           }
         }
@@ -38,7 +52,7 @@ export default function MediaPage() {
     };
     window.addEventListener('message', handler);
     return () => window.removeEventListener('message', handler);
-  }, []);
+  }, [id, type, season, episode]);
 
   const styles = {
     body: { margin: 0, padding: 0, width: '100%', height: '100vh', background: 'black', overflow: 'hidden', display: 'flex', flexDirection: 'column' },

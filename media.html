@@ -90,9 +90,9 @@
             let iframeSrc = "";
 
             if (type === "movie" && id) {
-                iframeSrc = `https://www.vidking.net/embed/movie/${id}?color=#fc5b6e&nextEpisode=true&episodeSelector=true`;
+                iframeSrc = `https://vidlink.pro/movie/${id}?primaryColor=fc5b6e&autoplay=true`;
             } else if (type === "tv" && id && season && episode) {
-                iframeSrc = `https://www.vidking.net/embed/tv/${id}/${season}/${episode}?nextEpisode=true&episodeSelector=true`;
+                iframeSrc = `https://vidlink.pro/tv/${id}/${season}/${episode}?primaryColor=fc5b6e&autoplay=true&nextbutton=true`;
             } else if (url) {
                 iframeSrc = decodeURIComponent(url);
             }
@@ -105,25 +105,30 @@
             }
 
             window.addEventListener("message", function (event) {
+                if (event.origin !== "https://vidlink.pro") return;
                 try {
                     const parsedData =
                         typeof event.data === "string"
                             ? JSON.parse(event.data)
                             : event.data;
-                    if (parsedData && parsedData.type === "PLAYER_EVENT") {
+                    if (parsedData && parsedData.type === "PLAYER_EVENT" && parsedData.data) {
                         const {
                             event: playerEvent,
-                            id: tmdbId,
-                            mediaType,
-                            season,
-                            episode,
-                            progress,
                             currentTime,
                             duration,
                         } = parsedData.data;
+                        const tmdbId = parsedData.data.mtmdbId ?? parsedData.data.tmdbId ?? parsedData.data.id ?? id;
+                        const mediaType = parsedData.data.mediaType ?? type;
+                        const resolvedSeason = parsedData.data.season ?? season;
+                        const resolvedEpisode = parsedData.data.episode ?? episode;
+                        const progress =
+                            parsedData.data.progress ??
+                            (duration > 0
+                                ? Math.min((currentTime / duration) * 100, 100)
+                                : 0);
 
                         if (
-                            ["timeupdate", "pause", "ended"].includes(
+                            ["timeupdate", "pause", "ended", "seeked"].includes(
                                 playerEvent,
                             )
                         ) {
@@ -135,8 +140,8 @@
                                 body: JSON.stringify({
                                     tmdbId,
                                     mediaType,
-                                    season,
-                                    episode,
+                                    season: resolvedSeason,
+                                    episode: resolvedEpisode,
                                     progress,
                                     currentTime,
                                     duration,
