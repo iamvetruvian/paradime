@@ -5,30 +5,45 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Paradime | Movies and TV Shows</title>
     <meta name="description" content="Paradime — stream movies and TV shows. Discover trending titles, browse by genre, and keep track of your watch history." />
+    <meta name="theme-color" content="#05060a" />
     <link rel="preconnect" href="https://api.themoviedb.org" />
-    <link rel="preconnect" href="https://image.tmdb.org" />
+    <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="shortcut icon" href="/assets/favicon.ico" type="image/x-icon" />
     <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     />
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css"
       crossorigin="anonymous"
       referrerpolicy="no-referrer"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.1/css/all.min.css"
+        crossorigin="anonymous"
+        referrerpolicy="no-referrer"
+      />
+    </noscript>
+    <style>
+      html, body { background: #05060a; color: #f8fafc; margin: 0; }
+    </style>
     <!-- Fire all TMDB fetches immediately — before the JS bundle even loads -->
     <script>
       var _k = 'f29892040fcd94a66373b8170211ae55';
       var _b = 'https://api.themoviedb.org/3';
-      window.__tmdb_trending  = fetch(_b + '/trending/all/day?api_key=' + _k).then(function(r){ return r.json(); });
+      window.__tmdb_trending   = fetch(_b + '/trending/all/day?api_key=' + _k).then(function(r){ return r.json(); });
       window.__tmdb_top_movies = fetch(_b + '/movie/top_rated?api_key=' + _k).then(function(r){ return r.json(); });
-      window.__tmdb_top_tv    = fetch(_b + '/tv/top_rated?api_key=' + _k).then(function(r){ return r.json(); });
-      window.__tmdb_classics  = fetch(_b + '/discover/movie?api_key=' + _k + '&sort_by=vote_average.desc&vote_count.gte=5000&primary_release_date.lte=1995-01-01').then(function(r){ return r.json(); });
+      window.__tmdb_top_tv     = fetch(_b + '/tv/top_rated?api_key=' + _k).then(function(r){ return r.json(); });
+      window.__tmdb_classics   = fetch(_b + '/discover/movie?api_key=' + _k + '&sort_by=vote_average.desc&vote_count.gte=5000&primary_release_date.lte=1995-01-01').then(function(r){ return r.json(); });
 
-      // As soon as we know the first hero image URL, inject a <link rel="preload"> so
-      // the browser starts downloading it in parallel with the JS bundle.
+      // Preload first hero backdrop in parallel with the JS bundle
       window.__tmdb_trending.then(function(data) {
         var item = data && data.results && data.results[0];
         if (item && item.backdrop_path) {

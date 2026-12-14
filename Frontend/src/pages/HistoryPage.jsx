@@ -1,16 +1,20 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
+import MediaCard from '../components/MediaCard';
 import Footer from '../components/Footer';
 import useAuth from '../hooks/useAuth';
-import '../styles/history.css';
-
-const TMDB_KEY = 'f29892040fcd94a66373b8170211ae55';
-const IMG_BASE = 'https://image.tmdb.org/t/p/w342';
+import {
+  getMediaDetails,
+  getEpisodeDetails,
+  imgBackdrop,
+  imgPoster,
+  imgStill,
+} from '../utils/tmdb';
 
 function bucket(lastWatchedAt) {
   const now = new Date();
-  const today = new Date(now); today.setHours(0,0,0,0);
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
   const t = today.getTime();
   const day = 86400000;
   const watchTime = new Date(lastWatchedAt).getTime();
@@ -23,99 +27,160 @@ function bucket(lastWatchedAt) {
 
 export default function HistoryPage() {
   const user = useAuth();
-  const navigate = useNavigate();
   const [sections, setSections] = useState(null);
   const [status, setStatus] = useState('loading');
 
   useEffect(() => {
     if (user === undefined) return;
-    if (!user || !user.id) { setStatus('unauth'); return; }
+    if (!user || !user.id) {
+      setStatus('unauth');
+      return;
+    }
 
+    let active = true;
     fetch('/api/history')
-      .then(r => r.json())
+      .then((r) => r.json())
       .then(async (history) => {
-        if (!history?.length) { setStatus('empty'); return; }
+        if (!history?.length) {
+          if (active) setStatus('empty');
+          return;
+        }
         history.sort((a, b) => new Date(b.lastWatchedAt) - new Date(a.lastWatchedAt));
 
-        const buckets = { Today: [], Yesterday: [], 'This Week': [], 'This Month': [], Older: [] };
-        for (const item of history) buckets[bucket(item.lastWatchedAt)].push(item);
-
-        const resolved = {};
-        for (const [name, items] of Object.entries(buckets)) {
-          if (!items.length) continue;
-          resolved[name] = [];
-          for (const item of items) {
+        const resolvedList = await Promise.all(
+          history.map(async (item) => {
             try {
-              let imgUrl = '', titleText = '', playUrl = '';
+              const bucketName = bucket(item.lastWatchedAt);
+              const progress =
+                item.currentTime && item.duration
+                  ? Math.min((item.currentTime / item.duration) * 100, 100)
+                  : 100;
+
               if (item.mediaType === 'tv') {
                 const [epData, showData] = await Promise.all([
-                  fetch(`https://api.themoviedb.org/3/tv/${item.tmdbId}/season/${item.season}/episode/${item.episode}?api_key=${TMDB_KEY}`).then(r => r.json()),
-                  fetch(`https://api.themoviedb.org/3/tv/${item.tmdbId}?api_key=${TMDB_KEY}`).then(r => r.json()),
+                  getEpisodeDetails(item.tmdbId, item.season, item.episode),
+                  getMediaDetails('tv', item.tmdbId),
                 ]);
-                imgUrl = epData.still_path ? `${IMG_BASE}${epData.still_path}` : (showData.backdrop_path ? `https://image.tmdb.org/t/p/w780${showData.backdrop_path}` : `${IMG_BASE}${showData.poster_path}`);
-                titleText = `${showData.name || 'Unknown'}: S${item.season}-E${item.episode}`;
-                playUrl = `/play?type=tv&id=${item.tmdbId}&s=${item.season}&e=${item.episode}`;
-              } else {
-                const movieData = await fetch(`https://api.themoviedb.org/3/movie/${item.tmdbId}?api_key=${TMDB_KEY}`).then(r => r.json());
-                imgUrl = movieData.backdrop_path ? `https://image.tmdb.org/t/p/w780${movieData.backdrop_path}` : `${IMG_BASE}${movieData.poster_path}`;
-                titleText = movieData.title || 'Unknown Movie';
-                playUrl = `/play?type=movie&id=${item.tmdbId}`;
+                const imgUrl = epData?.still_path
+                  ? imgStill(epData.still_path)
+                  : showData?.backdrop_path
+                    ? imgBackdrop(showData.backdrop_path, 'w780')
+                    : imgPoster(showData?.poster_path, 'w342');
+                return {
+                  bucketName,
+                  item: {
+                    id: item.tmdbId,
+                    type: 'tv',
+                    imgUrl,
+                    overlayTitle: `${showData?.name || 'Series'}: S${item.season} · E${item.episode}`,
+                    playUrl: `/play?type=tv&id=${item.tmdbId}&s=${item.season}&e=${item.episode}`,
+                    progress,
+                  },
+                };
               }
-              const progress = (item.currentTime && item.duration) ? Math.min((item.currentTime / item.duration) * 100, 100) : 100;
-              resolved[name].push({ imgUrl, titleText, playUrl, progress });
-            } catch (e) {}
-          }
+
+              const movieData = await getMediaDetails('movie', item.tmdbId);
+              const imgUrl = movieData?.backdrop_path
+                ? imgBackdrop(movieData.backdrop_path, 'w780')
+                : imgPoster(movieData?.poster_path, 'w342');
+              return {
+                bucketName,
+                item: {
+                  id: item.tmdbId,
+                  type: 'movie',
+                  imgUrl,
+                  overlayTitle: movieData?.title || 'Movie',
+                  playUrl: `/play?type=movie&id=${item.tmdbId}`,
+                  progress,
+                },
+              };
+            } catch {
+              return null;
+            }
+          }),
+        );
+
+        const grouped = { Today: [], Yesterday: [], 'This Week': [], 'This Month': [], Older: [] };
+        for (const entry of resolvedList) {
+          if (entry) grouped[entry.bucketName].push(entry.item);
         }
-        setSections(resolved);
-        setStatus('done');
+
+        if (active) {
+          setSections(grouped);
+          setStatus('done');
+        }
       })
-      .catch(() => setStatus('error'));
+      .catch(() => active && setStatus('error'));
+
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   return (
-    <div style={{ background: 'black', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div className="cinema-shell">
       <Navbar />
-      <div className="container-fluid py-4 history-page-container" style={{ flex: 1 }}>
+      <main className="pd-page-wrap">
+        <div className="pd-page-header">
+          <h1 className="pd-page-title">Watch History</h1>
+        </div>
+
         {status === 'loading' && (
-          <div className="text-center w-100 text-white mt-5">
-            <div className="spinner-border" role="status">
-              <span className="visually-hidden">Loading...</span>
-            </div>
-            <p className="mt-2">Loading your viewing history...</p>
+          <div className="pd-grid-wide">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="pd-card wide pd-skeleton" />
+            ))}
           </div>
         )}
-        {status === 'unauth' && <p className="mt-2 text-danger text-center">Please log in to view your watch history.</p>}
-        {status === 'empty' && <p className="mt-2 text-muted text-center">Your watch history is empty.</p>}
-        {status === 'error' && <p className="mt-2 text-danger text-center">Error loading history.</p>}
-        {status === 'done' && sections && Object.entries(sections).map(([name, items]) =>
-          items.length > 0 && (
-            <div key={name} className="history-section">
-              <h2 className="history-section-title">{name}</h2>
-              <div className="history-grid">
-                {items.map((item, i) => (
-                  <div key={i} className="card history-card-item" onClick={() => window.location.href = item.playUrl} style={{ cursor: 'pointer', position: 'relative' }}>
-                    <img
-                      className="card-img"
-                      src={item.imgUrl || '/assets/bg.jpg'}
-                      alt={item.titleText}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                    <div className="card-overlay">
-                      <div className="card-overlay-text">{item.titleText}</div>
-                      {item.progress > 0 && (
-                        <div className="card-progress-container">
-                          <div className="card-progress-bar" style={{ width: `${item.progress}%` }} />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )
+
+        {status === 'unauth' && (
+          <div className="pd-empty-state">
+            <i className="fa-solid fa-lock" />
+            <h2>Sign in to view your watch history</h2>
+            <button
+              type="button"
+              className="pd-btn pd-btn-primary"
+              style={{ marginTop: 12 }}
+              onClick={() => (window.location.href = '/auth/google')}
+            >
+              Sign In with Google
+            </button>
+          </div>
         )}
-      </div>
+
+        {status === 'empty' && (
+          <div className="pd-empty-state">
+            <i className="fa-solid fa-clock-rotate-left" />
+            <h2>Your watch history is empty</h2>
+            <p>Movies and episodes you watch will appear here automatically.</p>
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div className="pd-empty-state">
+            <i className="fa-solid fa-triangle-exclamation" />
+            <h2>Could not load watch history</h2>
+          </div>
+        )}
+
+        {status === 'done' &&
+          sections &&
+          Object.entries(sections).map(
+            ([name, items]) =>
+              items.length > 0 && (
+                <section key={name} style={{ marginBottom: 38 }}>
+                  <h2 className="pd-section-head" style={{ marginTop: 0 }}>
+                    <span className="pd-platter-bar" /> {name}
+                  </h2>
+                  <div className="pd-grid-wide">
+                    {items.map((item, i) => (
+                      <MediaCard key={`${item.playUrl}-${i}`} item={item} showOverlay variant="wide" />
+                    ))}
+                  </div>
+                </section>
+              ),
+          )}
+      </main>
       <Footer />
     </div>
   );

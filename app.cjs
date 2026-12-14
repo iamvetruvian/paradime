@@ -1,6 +1,7 @@
 require("dotenv").config();
 const express = require("express");
 const path = require("path");
+const zlib = require("zlib");
 const session = require("express-session");
 const passport = require("passport");
 const GoogleStrategy = require("passport-google-oauth20").Strategy;
@@ -8,6 +9,54 @@ const { User, Bookmark, Watchlist, WatchHistory } = require("./db.cjs");
 
 const app = express();
 app.use(express.json());
+
+// Lightweight gzip compression for text, JSON, JS, CSS, and SVG responses
+app.use((req, res, next) => {
+  const acceptEncoding = req.headers["accept-encoding"] || "";
+  if (!/\bgzip\b/i.test(acceptEncoding)) return next();
+
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  const chunks = [];
+  let bypassed = false;
+
+  function shouldCompress() {
+    if (res.getHeader("Content-Encoding")) return false;
+    const ct = String(res.getHeader("Content-Type") || "");
+    return /^(text\/|application\/(json|javascript|xml)|image\/svg\+xml)/i.test(ct);
+  }
+
+  res.write = function (chunk, encoding, cb) {
+    if (bypassed) return origWrite(chunk, encoding, cb);
+    if (!res.headersSent && !shouldCompress()) {
+      bypassed = true;
+      return origWrite(chunk, encoding, cb);
+    }
+    if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
+    if (typeof cb === "function") cb();
+    return true;
+  };
+
+  res.end = function (chunk, encoding, cb) {
+    if (bypassed) return origEnd(chunk, encoding, cb);
+    if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
+    const buffer = Buffer.concat(chunks);
+    if (!shouldCompress() || buffer.length < 512) {
+      if (buffer.length && !res.headersSent) res.setHeader("Content-Length", buffer.length);
+      return origEnd(buffer, cb);
+    }
+    zlib.gzip(buffer, (err, compressed) => {
+      if (err) return origEnd(buffer, cb);
+      res.setHeader("Content-Encoding", "gzip");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("Content-Length", compressed.length);
+      origEnd(compressed, cb);
+    });
+  };
+
+  next();
+});
+
 const port = 5200;
 
 app.use(
@@ -191,8 +240,20 @@ app.get("/page", (req, res) => {
   res.redirect("/");
 });
 
-// Serve the React SPA build
-app.use(express.static("./Frontend/dist"));
+// Serve the React SPA build with long-lived immutable caching for hashed assets
+app.use(
+  express.static("./Frontend/dist", {
+    etag: true,
+    lastModified: true,
+    setHeaders(res, filePath) {
+      if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      } else if (filePath.endsWith(".html")) {
+        res.setHeader("Cache-Control", "no-cache");
+      }
+    },
+  }),
+);
 
 // Catch-all: let React Router handle all frontend routes
 app.get("/{*path}", (req, res) => {

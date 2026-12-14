@@ -1,14 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useAuthContext } from '../context/AuthContext';
 
 export default function useAuth() {
-  const [user, setUser] = useState(undefined);
-
-  useEffect(() => {
-    fetch('/api/current_user')
-      .then(r => r.json())
-      .then(data => setUser(data || null))
-      .catch(() => setUser(null));
-  }, []);
-
-  return user;
+  return useAuthContext();
 }

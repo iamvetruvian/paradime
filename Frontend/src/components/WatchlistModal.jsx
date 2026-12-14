@@ -3,36 +3,49 @@ import React, { useState, useEffect } from 'react';
 export default function WatchlistModal({ isOpen, onClose, tmdbId, mediaType, mediaTitle }) {
   const [watchlists, setWatchlists] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [newName, setNewName] = useState('');
+  const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
-    if (isOpen) loadWatchlists();
+    if (isOpen) {
+      setCreating(false);
+      setNewName('');
+      loadWatchlists();
+    }
   }, [isOpen]);
 
   const loadWatchlists = async () => {
     try {
       const res = await fetch('/api/watchlists?t=' + Date.now(), { cache: 'no-store' });
       const data = await res.json();
-      setWatchlists(data);
-    } catch (e) {}
+      setWatchlists(
+        (Array.isArray(data) ? data : []).map((list) => ({
+          ...list,
+          _checked: Boolean(list.items?.some((i) => i.tmdbId == tmdbId && i.mediaType == mediaType)),
+        })),
+      );
+    } catch {}
   };
 
-  const createWatchlist = async () => {
-    const name = prompt('Enter new watchlist name:');
-    if (name?.trim()) {
-      await fetch('/api/watchlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      });
-      await loadWatchlists();
-    }
+  const createWatchlist = async (e) => {
+    e.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    await fetch('/api/watchlists', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: trimmed }),
+    });
+    setNewName('');
+    setCreating(false);
+    await loadWatchlists();
   };
 
   const handleDone = async () => {
-    const checked = watchlists.filter(l => l._checked);
-    const listIds = checked.map(l => l._id);
-    const listNames = checked.map(l => l.name);
+    const checked = watchlists.filter((l) => l._checked);
+    const listIds = checked.map((l) => l._id);
+    const listNames = checked.map((l) => l.name);
     onClose();
     if (listIds.length > 0) {
       await fetch('/api/watchlists/add', {
@@ -40,75 +53,97 @@ export default function WatchlistModal({ isOpen, onClose, tmdbId, mediaType, med
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ listIds, tmdbId, mediaType }),
       });
-      showToast(mediaTitle, listNames);
+      const listText = listNames.length <= 4 ? listNames.join(', ') : listNames.slice(0, 4).join(', ') + ' ...';
+      setToast(`${mediaTitle} added to ${listText}`);
+      setTimeout(() => setToast(null), 3500);
     }
   };
 
-  const showToast = (title, lists) => {
-    const listText = lists.length <= 4 ? lists.join(', ') : lists.slice(0, 4).join(', ') + ' ...';
-    setToast(`${title} added to ${listText}`);
-    setTimeout(() => setToast(null), 3500);
-  };
-
   const toggle = (id) => {
-    setWatchlists(wls => wls.map(w => w._id === id ? { ...w, _checked: !w._checked } : w));
+    setWatchlists((wls) => wls.map((w) => (w._id === id ? { ...w, _checked: !w._checked } : w)));
   };
 
-  const filtered = watchlists.filter(w => w.name.toLowerCase().includes(searchTerm.toLowerCase()));
+  const filtered = watchlists.filter((w) => w.name.toLowerCase().includes(searchTerm.toLowerCase()));
 
   return (
     <>
       {isOpen && (
         <div
-          className="modal-overlay show"
-          onClick={(e) => e.target.classList.contains('modal-overlay') && onClose()}
+          className="pd-modal-overlay"
+          onClick={(e) => e.target.classList.contains('pd-modal-overlay') && onClose()}
         >
-          <div className="modal-content glass">
-            <div className="modal-header">
+          <div className="pd-modal-card">
+            <div className="pd-modal-head">
               <h3>Add to Watchlist</h3>
-              <button className="close-modal-btn" onClick={onClose}>
+              <button type="button" className="pd-icon-btn" style={{ width: 34, height: 34 }} onClick={onClose}>
                 <i className="fa-solid fa-xmark" />
               </button>
             </div>
-            <div className="modal-body">
+            <div className="pd-modal-body">
               <input
                 type="text"
-                className="search-input"
+                className="pd-input"
                 placeholder="Search watchlists..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                style={{ width: '100%', marginBottom: 15, padding: 8, borderRadius: 5, border: '1px solid #555', background: '#222', color: 'white' }}
               />
-              <div className="watchlists-container">
-                {filtered.map(list => {
-                  const isAdded = list.items?.some(i => i.tmdbId == tmdbId && i.mediaType == mediaType);
-                  return (
-                    <label key={list._id} className="watchlist-item">
-                      <input
-                        type="checkbox"
-                        defaultChecked={isAdded}
-                        onChange={() => toggle(list._id)}
-                      />
-                      {' '}{list.name}
-                    </label>
-                  );
-                })}
+
+              {creating && (
+                <form onSubmit={createWatchlist} style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    className="pd-input"
+                    placeholder="New watchlist name..."
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    autoFocus
+                  />
+                  <button type="submit" className="pd-btn pd-btn-primary" style={{ padding: '8px 16px', fontSize: '0.86rem' }}>
+                    Create
+                  </button>
+                </form>
+              )}
+
+              <div className="pd-watchlist-items">
+                {filtered.length === 0 && (
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', margin: '8px 0' }}>
+                    No watchlists found.
+                  </p>
+                )}
+                {filtered.map((list) => (
+                  <label key={list._id} className="pd-watchlist-row">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(list._checked)}
+                      onChange={() => toggle(list._id)}
+                    />
+                    <span>{list.name}</span>
+                  </label>
+                ))}
               </div>
             </div>
-            <div className="modal-footer">
-              <button className="btn btn-outline create-watchlist-btn" onClick={createWatchlist}>
+            <div className="pd-modal-foot">
+              <button
+                type="button"
+                className="pd-btn pd-btn-glass"
+                style={{ padding: '9px 16px', fontSize: '0.88rem' }}
+                onClick={() => setCreating((c) => !c)}
+              >
                 <i className="fa-solid fa-plus" /> New Watchlist
               </button>
-              <button className="btn btn-primary done-watchlist-btn" onClick={handleDone}>
+              <button
+                type="button"
+                className="pd-btn pd-btn-primary"
+                style={{ padding: '9px 20px', fontSize: '0.88rem' }}
+                onClick={handleDone}
+              >
                 Done
               </button>
             </div>
           </div>
         </div>
       )}
-      {toast && (
-        <div className="toast-notification show" dangerouslySetInnerHTML={{ __html: toast }} />
-      )}
+      {toast && <div className="pd-toast">{toast}</div>}
     </>
   );
 }

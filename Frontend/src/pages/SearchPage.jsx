@@ -1,87 +1,99 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
+import MediaCard from '../components/MediaCard';
 import Footer from '../components/Footer';
-import '../styles/search.css';
-
-const TMDB_KEY = 'f29892040fcd94a66373b8170211ae55';
-const IMG_BASE = 'https://image.tmdb.org/t/p/w342';
-
-function SkeletonCard() {
-  return <div className="card skeleton-card" />;
-}
-
-function ResultCard({ item }) {
-  const navigate = useNavigate();
-  return (
-    <div
-      className="card"
-      style={{ cursor: 'pointer' }}
-      onClick={() => navigate(`/${item.media_type}/${item.id}`)}
-    >
-      <img
-        className="card-img"
-        src={`${IMG_BASE}${item.poster_path}`}
-        alt={item.title || item.name}
-        loading="lazy"
-        decoding="async"
-        style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 }}
-        onError={(e) => { e.target.src = '/assets/bg.jpg'; }}
-      />
-    </div>
-  );
-}
+import { searchMulti } from '../utils/tmdb';
 
 export default function SearchPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const query = searchParams.get('query') || '';
 
-  const [movies, setMovies] = useState(null);
-  const [tvShows, setTvShows] = useState(null);
+  const [movies, setMovies] = useState([]);
+  const [tvShows, setTvShows] = useState([]);
+  const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
-  const [noResults, setNoResults] = useState(false);
 
   useEffect(() => {
-    if (!query) { navigate('/'); return; }
+    if (!query) {
+      navigate('/');
+      return;
+    }
+    const controller = new AbortController();
     setLoading(true);
-    setNoResults(false);
-    fetch(`https://api.themoviedb.org/3/search/multi?api_key=${TMDB_KEY}&query=${encodeURIComponent(query)}`)
-      .then(r => r.json())
-      .then(data => {
+    setFilter('all');
+
+    searchMulti(query, controller.signal)
+      .then((data) => {
         const results = data.results || [];
-        if (!results.length) { setNoResults(true); setLoading(false); return; }
-        setMovies(results.filter(i => i.media_type === 'movie' && i.poster_path));
-        setTvShows(results.filter(i => i.media_type === 'tv' && i.poster_path));
+        setMovies(results.filter((i) => i.media_type === 'movie' && i.poster_path).map((i) => ({ ...i, type: 'movie' })));
+        setTvShows(results.filter((i) => i.media_type === 'tv' && i.poster_path).map((i) => ({ ...i, type: 'tv' })));
         setLoading(false);
       })
-      .catch(() => setLoading(false));
-  }, [query]);
+      .catch((err) => {
+        if (err.name !== 'AbortError') setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [query, navigate]);
+
+  const visibleItems =
+    filter === 'movie' ? movies : filter === 'tv' ? tvShows : [...movies, ...tvShows];
 
   return (
-    <div style={{ background: 'black', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+    <div className="cinema-shell">
       <Navbar />
-      <div className="search-container" style={{ flex: 1 }}>
-        {noResults && (
-          <h1 style={{ color: 'white' }}>Could not find anything like that</h1>
-        )}
-        {(loading || (movies && movies.length > 0)) && (
-          <div className="movie-container">
-            <div className="platter-head">Movies</div>
-            <div className="movie-results">
-              {loading ? Array(6).fill(0).map((_, i) => <SkeletonCard key={i} />) : movies.map(m => <ResultCard key={m.id} item={m} />)}
-            </div>
+      <main className="pd-page-wrap">
+        <div className="pd-page-header">
+          <h1 className="pd-page-title">
+            Results for <span style={{ color: 'var(--accent-soft)' }}>"{query}"</span>
+          </h1>
+          <div className="pd-filter-pills">
+            <button
+              type="button"
+              className={`pd-season-pill${filter === 'all' ? ' active' : ''}`}
+              onClick={() => setFilter('all')}
+            >
+              All ({movies.length + tvShows.length})
+            </button>
+            <button
+              type="button"
+              className={`pd-season-pill${filter === 'movie' ? ' active' : ''}`}
+              onClick={() => setFilter('movie')}
+            >
+              Movies ({movies.length})
+            </button>
+            <button
+              type="button"
+              className={`pd-season-pill${filter === 'tv' ? ' active' : ''}`}
+              onClick={() => setFilter('tv')}
+            >
+              Series ({tvShows.length})
+            </button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="pd-grid">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="pd-card pd-skeleton" />
+            ))}
+          </div>
+        ) : visibleItems.length === 0 ? (
+          <div className="pd-empty-state">
+            <i className="fa-solid fa-film" />
+            <h2>Nothing matched "{query}"</h2>
+            <p>Try a different title or keyword.</p>
+          </div>
+        ) : (
+          <div className="pd-grid">
+            {visibleItems.map((item) => (
+              <MediaCard key={`${item.type}-${item.id}`} item={item} />
+            ))}
           </div>
         )}
-        {(loading || (tvShows && tvShows.length > 0)) && (
-          <div className="tv-container">
-            <div className="platter-head">TV Shows</div>
-            <div className="tv-results">
-              {loading ? Array(6).fill(0).map((_, i) => <SkeletonCard key={i} />) : tvShows.map(t => <ResultCard key={t.id} item={t} />)}
-            </div>
-          </div>
-        )}
-      </div>
+      </main>
       <Footer />
     </div>
   );

@@ -1,124 +1,234 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import useAuth from '../hooks/useAuth';
+import { searchMulti, imgPoster, prefetchMedia } from '../utils/tmdb';
 
 export default function Navbar() {
   const user = useAuth();
   const navigate = useNavigate();
+  const [scrolled, setScrolled] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [searchExpanded, setSearchExpanded] = useState(false);
   const [query, setQuery] = useState('');
+  const [spotlight, setSpotlight] = useState([]);
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
   const dropdownRef = useRef(null);
-  const searchRef = useRef(null);
+  const searchBoxRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   useEffect(() => {
-    const handler = (e) => {
+    const onScroll = () => setScrolled(window.scrollY > 30);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const onClickOutside = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setDropdownOpen(false);
       }
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setSpotlightOpen(false);
+      }
     };
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
+    const onKeyDown = (e) => {
+      if (
+        e.key === '/' &&
+        document.activeElement?.tagName !== 'INPUT' &&
+        document.activeElement?.tagName !== 'TEXTAREA'
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setSpotlightOpen(false);
+        setDropdownOpen(false);
+        searchInputRef.current?.blur();
+      }
+    };
+    document.addEventListener('click', onClickOutside);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('click', onClickOutside);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
-  const handleSearch = (e) => {
-    if (e.key === 'Enter' && query.trim()) {
-      navigate(`/search?query=${encodeURIComponent(query.trim())}`);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      setSpotlight([]);
+      setSpotlightOpen(false);
+      return;
     }
-  };
 
-  const handleSearchIconClick = (e) => {
-    if (window.innerWidth <= 768 && !searchExpanded) {
-      e.preventDefault();
-      setSearchExpanded(true);
-      setTimeout(() => searchRef.current?.focus(), 50);
-    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      searchMulti(trimmed, controller.signal)
+        .then((data) => {
+          const filtered = (data.results || [])
+            .filter((i) => (i.media_type === 'movie' || i.media_type === 'tv') && (i.title || i.name))
+            .slice(0, 6);
+          setSpotlight(filtered);
+          setSpotlightOpen(filtered.length > 0);
+        })
+        .catch(() => {});
+    }, 280);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  const submitSearch = (e) => {
+    e.preventDefault();
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setSpotlightOpen(false);
+    navigate(`/search?query=${encodeURIComponent(trimmed)}`);
   };
 
   return (
-    <div className={`navbar glass${searchExpanded ? ' search-expanded' : ''}`}>
-      <a className="navbar-brand" href="/">
-        <img className="navbar-logo" src="/assets/logo.png" alt="Paradime" />
-      </a>
+    <header className={`pd-nav-wrap${scrolled ? ' scrolled' : ''}`}>
+      <nav className="pd-nav">
+        <Link className="pd-brand" to="/" aria-label="Paradime Home">
+          <img src="/assets/logo.png" alt="Paradime" />
+        </Link>
 
-      <form
-        className="d-flex"
-        role="search"
-        onSubmit={(e) => e.preventDefault()}
-        onClick={() => {
-          if (window.innerWidth <= 768 && !searchExpanded) {
-            setSearchExpanded(true);
-            setTimeout(() => searchRef.current?.focus(), 50);
-          }
-        }}
-      >
-        <i
-          className="fa-solid fa-magnifying-glass"
-          onClick={handleSearchIconClick}
-        />
-        <input
-          ref={searchRef}
-          className="form-control me-2 searchbar"
-          type="search"
-          placeholder="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={handleSearch}
-          onBlur={() => {
-            if (window.innerWidth <= 768) {
-              setTimeout(() => setSearchExpanded(false), 150);
-            }
-          }}
-        />
-        <button
-          id="reset-button"
-          className="btn btn-outline"
-          type="button"
-          onClick={() => setQuery('')}
-        >
-          <i className="fa-solid fa-xmark" />
-        </button>
-      </form>
-
-      {user === undefined ? null : user && user.photos?.length > 0 ? (
-        <div className="profile-dropdown-container" ref={dropdownRef}>
-          <button
-            className="profile-pic-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              setDropdownOpen((o) => !o);
-            }}
-          >
-            <img
-              src={user.photos[0].value}
-              alt="Profile"
-              referrerPolicy="no-referrer"
+        <div className="pd-search-box" ref={searchBoxRef}>
+          <form className="pd-search-form" role="search" onSubmit={submitSearch}>
+            <i className="fa-solid fa-magnifying-glass pd-search-icon" />
+            <input
+              ref={searchInputRef}
+              className="pd-search-input"
+              type="search"
+              placeholder="Search movies, series..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onFocus={() => spotlight.length > 0 && setSpotlightOpen(true)}
             />
-          </button>
-          <div className={`profile-dropdown-menu${dropdownOpen ? ' show' : ''}`}>
-            <a href="/history">
-              <i className="fa-solid fa-clock-rotate-left" /> Watch History
-            </a>
-            <a href="#">
-              <i className="fa-solid fa-bookmark" /> Bookmarks
-            </a>
-            <a href="#">
-              <i className="fa-solid fa-list-ul" /> Watch Lists
-            </a>
-            <hr style={{ borderColor: '#333', margin: '5px 0' }} />
-            <a href="/logout">
-              <i className="fa-solid fa-arrow-right-from-bracket" /> Logout
-            </a>
-          </div>
+            {query ? (
+              <button
+                className="pd-search-clear"
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setQuery('');
+                  setSpotlight([]);
+                  setSpotlightOpen(false);
+                }}
+              >
+                <i className="fa-solid fa-xmark" />
+              </button>
+            ) : (
+              <span className="pd-kbd">/</span>
+            )}
+          </form>
+
+          {spotlightOpen && spotlight.length > 0 && (
+            <div className="pd-spotlight">
+              {spotlight.map((item) => {
+                const title = item.title || item.name;
+                const year = (item.release_date || item.first_air_date || '').slice(0, 4);
+                return (
+                  <div
+                    key={`${item.media_type}-${item.id}`}
+                    className="pd-spotlight-item"
+                    onMouseEnter={() => prefetchMedia(item.media_type, item.id)}
+                    onClick={() => {
+                      setSpotlightOpen(false);
+                      navigate(`/${item.media_type}/${item.id}`);
+                    }}
+                  >
+                    <img
+                      className="pd-spotlight-thumb"
+                      src={imgPoster(item.poster_path, 'w92')}
+                      alt={title}
+                      loading="lazy"
+                    />
+                    <div className="pd-spotlight-meta">
+                      <div className="pd-spotlight-title">{title}</div>
+                      <div className="pd-spotlight-sub">
+                        <span className="pd-type-chip">{item.media_type === 'tv' ? 'Series' : 'Movie'}</span>
+                        {year && <span>{year}</span>}
+                        {item.vote_average > 0 && (
+                          <span>
+                            <i className="fa-solid fa-star" style={{ color: '#fbbf24', marginRight: 3 }} />
+                            {item.vote_average.toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              <div
+                className="pd-spotlight-footer"
+                onClick={() => {
+                  setSpotlightOpen(false);
+                  navigate(`/search?query=${encodeURIComponent(query.trim())}`);
+                }}
+              >
+                See all results for "{query.trim()}" <i className="fa-solid fa-arrow-right" />
+              </div>
+            </div>
+          )}
         </div>
-      ) : (
-        <button
-          className="btn btn-outline login-btn"
-          onClick={() => (window.location.href = '/auth/google')}
-        >
-          <i className="fa-solid fa-circle-user" />
-        </button>
-      )}
-    </div>
+
+        <div className="pd-nav-actions">
+          <a
+            className="pd-github-pill"
+            href="https://github.com/iamvetruvian/paradime"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span className="pd-star-emoji" aria-hidden="true">⭐</span>
+            <span className="pd-github-label">Star on GitHub</span>
+          </a>
+          {user === undefined ? null : user && user.photos?.length > 0 ? (
+            <div className="pd-profile-wrap" ref={dropdownRef}>
+              <button
+                type="button"
+                className="pd-avatar-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDropdownOpen((o) => !o);
+                }}
+              >
+                <img src={user.photos[0].value} alt="Profile" referrerPolicy="no-referrer" />
+                <i className="fa-solid fa-chevron-down" style={{ fontSize: '0.72rem', opacity: 0.75 }} />
+              </button>
+              {dropdownOpen && (
+                <div className="pd-dropdown">
+                  <button
+                    type="button"
+                    className="pd-dropdown-item"
+                    onClick={() => {
+                      setDropdownOpen(false);
+                      navigate('/history');
+                    }}
+                  >
+                    <i className="fa-solid fa-clock-rotate-left" /> Watch History
+                  </button>
+                  <div className="pd-dropdown-sep" />
+                  <a className="pd-dropdown-item danger" href="/logout">
+                    <i className="fa-solid fa-arrow-right-from-bracket" /> Logout
+                  </a>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="pd-login-btn"
+              onClick={() => (window.location.href = '/auth/google')}
+            >
+              <i className="fa-solid fa-circle-user" />
+              <span>Sign In</span>
+            </button>
+          )}
+        </div>
+      </nav>
+    </header>
   );
 }

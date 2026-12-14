@@ -49,6 +49,9 @@
                 cursor: pointer;
                 pointer-events: auto;
                 transition: color 0.2s ease;
+                background: none;
+                border: none;
+                padding: 0;
             }
             .back-btn:hover {
                 color: #fc5b6e;
@@ -68,9 +71,9 @@
     </head>
     <body>
         <div class="top-bar">
-            <a href="javascript:history.back()" class="back-btn">
+            <button type="button" class="back-btn" onclick="goBack()">
                 <i class="fa-solid fa-arrow-left"></i> Back
-            </a>
+            </button>
         </div>
 
         <iframe
@@ -87,12 +90,20 @@
             const episode = params.get("e");
             const url = params.get("url");
 
+            function goBack() {
+                if ((type === "movie" || type === "tv") && id) {
+                    window.location.href = `/${type}/${encodeURIComponent(id)}`;
+                } else {
+                    window.location.href = "/";
+                }
+            }
+
             let iframeSrc = "";
 
             if (type === "movie" && id) {
-                iframeSrc = `https://vidlink.pro/movie/${id}?primaryColor=fc5b6e&autoplay=true`;
+                iframeSrc = `https://vidsrc.sh/embed/movie/${encodeURIComponent(id)}?autoplay=1`;
             } else if (type === "tv" && id && season && episode) {
-                iframeSrc = `https://vidlink.pro/tv/${id}/${season}/${episode}?primaryColor=fc5b6e&autoplay=true&nextbutton=true`;
+                iframeSrc = `https://vidsrc.sh/embed/tv/${encodeURIComponent(id)}/${encodeURIComponent(season)}/${encodeURIComponent(episode)}?autoplay=1&autonext=1`;
             } else if (url) {
                 iframeSrc = decodeURIComponent(url);
             }
@@ -101,11 +112,10 @@
                 document.querySelector(".mediaframe").src = iframeSrc;
             } else {
                 document.body.innerHTML =
-                    '<div class="top-bar"><a href="javascript:history.back()" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Back</a></div><h2 class="error-msg">Invalid Media Parameters. Return to the previous page.</h2>';
+                    '<div class="top-bar"><button type="button" class="back-btn" onclick="goBack()"><i class="fa-solid fa-arrow-left"></i> Back</button></div><h2 class="error-msg">Invalid Media Parameters. Return to the previous page.</h2>';
             }
 
             window.addEventListener("message", function (event) {
-                if (event.origin !== "https://vidlink.pro") return;
                 try {
                     const parsedData =
                         typeof event.data === "string"
@@ -113,25 +123,28 @@
                             : event.data;
                     if (parsedData && parsedData.type === "PLAYER_EVENT" && parsedData.data) {
                         const {
-                            event: playerEvent,
-                            currentTime,
-                            duration,
+                            player_info,
+                            player_status,
+                            player_progress,
+                            player_duration,
                         } = parsedData.data;
-                        const tmdbId = parsedData.data.mtmdbId ?? parsedData.data.tmdbId ?? parsedData.data.id ?? id;
-                        const mediaType = parsedData.data.mediaType ?? type;
-                        const resolvedSeason = parsedData.data.season ?? season;
-                        const resolvedEpisode = parsedData.data.episode ?? episode;
-                        const progress =
-                            parsedData.data.progress ??
-                            (duration > 0
-                                ? Math.min((currentTime / duration) * 100, 100)
-                                : 0);
 
                         if (
-                            ["timeupdate", "pause", "ended", "seeked"].includes(
-                                playerEvent,
+                            ["playing", "paused", "completed", "seeked"].includes(
+                                player_status,
                             )
                         ) {
+                            const tmdbId = player_info?.tmdb ?? id;
+                            const mediaType = player_info?.mediaType ?? type;
+                            const resolvedSeason = player_info?.season ?? season;
+                            const resolvedEpisode = player_info?.episode ?? episode;
+                            const currentTime = Number(player_progress) || 0;
+                            const duration = Number(player_duration) || 0;
+                            const progress =
+                                duration > 0
+                                    ? Math.min((currentTime / duration) * 100, 100)
+                                    : 0;
+
                             fetch("/api/history", {
                                 method: "POST",
                                 headers: {
